@@ -39,8 +39,10 @@
   let activeConflict = $state<SyncConflictRecord | null>(null);
   let draggedItemId = $state<string | null>(null);
   let patInput = $state('');
-  let oauthClientId = $state('');
-  let oauthProxyUrl = $state('');
+  let rememberOnWeb = $state(false);
+  let oauthClientId = $state(import.meta.env.VITE_GITHUB_CLIENT_ID ?? '');
+  let oauthProxyUrl = $state(import.meta.env.VITE_OAUTH_PROXY_URL ?? '');
+  let codeCopied = $state(false);
   let authBusy = $state(false);
   let authMsg = $state('');
   let diagText = $state('');
@@ -135,7 +137,7 @@
     authBusy = true;
     authMsg = '';
     try {
-      await connectWithPat(patInput.trim());
+      await connectWithPat(patInput.trim(), { authMode: 'pat', persistOnWeb: rememberOnWeb });
       patInput = '';
       authMsg = 'Connected! Pulling repositories and projects...';
       setPage('dashboard');
@@ -152,11 +154,21 @@
     authBusy = true;
     authMsg = '';
     try {
-      await beginDeviceFlow(oauthClientId.trim(), oauthProxyUrl.trim() || undefined);
+      await beginDeviceFlow(oauthClientId.trim(), oauthProxyUrl.trim() || undefined, rememberOnWeb);
     } catch (err) {
       authMsg = err instanceof Error ? err.message : String(err);
     } finally {
       authBusy = false;
+    }
+  }
+
+  async function copyDeviceCode(code: string) {
+    try {
+      await navigator.clipboard.writeText(code);
+      codeCopied = true;
+      setTimeout(() => (codeCopied = false), 2000);
+    } catch {
+      codeCopied = false;
     }
   }
 
@@ -616,6 +628,12 @@
             <h2 class="text-sm font-semibold">Connect with Fine-Grained PAT</h2>
             <p class="muted text-xs">Talks directly to api.github.com over HTTPS with CORS — no backend server required.</p>
             <input class="input text-xs" type="password" placeholder="github_pat_..." bind:value={patInput} required />
+            {#if !$appState.isTauri}
+              <label class="muted flex items-center gap-2 text-xs">
+                <input type="checkbox" bind:checked={rememberOnWeb} />
+                Remember token in this browser (localStorage; off = session only)
+              </label>
+            {/if}
             <button class="btn btn-primary text-xs" disabled={authBusy || !patInput.trim()}>Connect GitHub</button>
           </form>
 
@@ -623,11 +641,20 @@
             <h2 class="text-sm font-semibold">GitHub OAuth Device Flow (Native / optional Worker)</h2>
             <input class="input text-xs" placeholder="GitHub OAuth App Client ID" bind:value={oauthClientId} required />
             <input class="input text-xs" placeholder="Optional Web CORS Worker URL (blank for native)" bind:value={oauthProxyUrl} />
+            {#if !$appState.isTauri}
+              <label class="muted flex items-center gap-2 text-xs">
+                <input type="checkbox" bind:checked={rememberOnWeb} />
+                Remember token in this browser (localStorage; off = session only)
+              </label>
+            {/if}
             {#if $appState.deviceFlow}
-              <div class="rounded-lg border p-3 text-xs" style="border-color: var(--accent); background: var(--accent-soft);">
-                Enter code <strong class="font-mono text-sm">{$appState.deviceFlow.user_code}</strong> at
-                <a class="underline" href={$appState.deviceFlow.verification_uri} target="_blank" rel="noreferrer">{$appState.deviceFlow.verification_uri}</a>
-                <button type="button" class="btn ml-2 text-xs" onclick={cancelDeviceFlow}>Cancel</button>
+              <div class="flex flex-wrap items-center gap-2 rounded-lg border p-3 text-xs" style="border-color: var(--accent); background: var(--accent-soft);">
+                <span>Enter code <strong class="font-mono text-sm">{$appState.deviceFlow.user_code}</strong></span>
+                <button type="button" class="btn px-2 py-1 text-xs" onclick={() => void copyDeviceCode($appState.deviceFlow!.user_code)}>
+                  {codeCopied ? 'Copied!' : 'Copy'}
+                </button>
+                <span>at <a class="underline" href={$appState.deviceFlow.verification_uri} target="_blank" rel="noreferrer">{$appState.deviceFlow.verification_uri}</a></span>
+                <button type="button" class="btn ml-auto px-2 py-1 text-xs" onclick={cancelDeviceFlow}>Cancel</button>
               </div>
             {:else}
               <button class="btn text-xs" disabled={authBusy || !oauthClientId.trim()}>Start Device Flow</button>

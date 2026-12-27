@@ -338,7 +338,10 @@ export async function switchAccount(accountId: string): Promise<void> {
   }
 }
 
-export async function connectWithPat(token: string): Promise<void> {
+export async function connectWithPat(
+  token: string,
+  options: { authMode?: AccountRecord['auth_mode']; persistOnWeb?: boolean } = {},
+): Promise<void> {
   if (!storage || !secrets) throw new Error('Storage not ready');
   const trimmed = token.trim();
   const provider = new GitHubProvider({ token: trimmed });
@@ -357,7 +360,7 @@ export async function connectWithPat(token: string): Promise<void> {
       login: viewer.login,
       display_name: viewer.displayName,
       avatar_url: viewer.avatarUrl,
-      auth_mode: 'pat',
+      auth_mode: options.authMode ?? 'pat',
       scopes: viewer.scopes,
       is_active: true,
       created_at: ts,
@@ -365,7 +368,7 @@ export async function connectWithPat(token: string): Promise<void> {
     });
   });
 
-  await secrets.set(`token:${accountId}`, trimmed);
+  await secrets.set(`token:${accountId}`, trimmed, options.persistOnWeb ?? false);
   await refreshFromLocalDb();
   const acc = get(appState).activeAccount;
   if (acc) {
@@ -374,11 +377,16 @@ export async function connectWithPat(token: string): Promise<void> {
   }
 }
 
-export async function beginDeviceFlow(clientId: string, endpointBase?: string): Promise<void> {
+export async function beginDeviceFlow(
+  clientId: string,
+  endpointBase?: string,
+  persistOnWeb = false,
+): Promise<void> {
   deviceFlowAborted = false;
+  const proxyUrl = endpointBase?.trim() || undefined;
   const started = await startGitHubDeviceFlow({
     clientId: clientId.trim(),
-    endpointBase: endpointBase?.trim() || undefined,
+    endpointBase: proxyUrl,
   });
   appState.update((s) => ({ ...s, deviceFlow: started }));
 
@@ -389,11 +397,14 @@ export async function beginDeviceFlow(clientId: string, endpointBase?: string): 
     const res = await pollGitHubDeviceToken({
       clientId: clientId.trim(),
       deviceCode: started.device_code,
-      endpointBase: endpointBase?.trim() || undefined,
+      endpointBase: proxyUrl,
     });
     if (res.status === 'ok' && res.accessToken) {
       appState.update((s) => ({ ...s, deviceFlow: null }));
-      await connectWithPat(res.accessToken);
+      await connectWithPat(res.accessToken, {
+        authMode: proxyUrl ? 'web_oauth' : 'oauth_device',
+        persistOnWeb,
+      });
       return;
     }
     if (res.status === 'slow_down') {

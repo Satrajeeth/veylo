@@ -6,7 +6,7 @@
  */
 export interface SecureSecretStore {
   get(key: string): Promise<string | null>;
-  set(key: string, value: string): Promise<void>;
+  set(key: string, value: string, persistent?: boolean): Promise<void>;
   remove(key: string): Promise<void>;
 }
 
@@ -66,6 +66,8 @@ export class WebSecretStore implements SecureSecretStore {
 
   async set(key: string, value: string, persistent = false): Promise<void> {
     const store = this.storage(persistent);
+    const other = this.storage(!persistent);
+    other?.removeItem(this.prefix + key);
     if (store) {
       store.setItem(this.prefix + key, value);
     }
