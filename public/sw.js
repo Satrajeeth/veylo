@@ -1,5 +1,13 @@
-const CACHE_NAME = 'veylo-shell-v1';
-const APP_SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icon.svg'];
+const CACHE_NAME = 'veylo-shell-v2';
+const APP_SHELL = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/logo.png',
+  '/icon-192.png',
+  '/apple-touch-icon.png',
+  '/favicon-32.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

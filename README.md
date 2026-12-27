@@ -1,6 +1,12 @@
-# Veylo
+<p align="center">
+  <img src="docs/assets/veylo-logo.png" alt="Veylo logo" width="96" height="96" />
+</p>
 
-An **offline-first, lightweight, cross-platform** developer productivity application that synchronizes GitHub issues, tasks, and Projects V2 automatically when internet connectivity is available.
+<h1 align="center">Veylo</h1>
+
+<p align="center">
+  An <strong>offline-first, lightweight, cross-platform</strong> developer productivity app that synchronizes GitHub issues, tasks, and Projects V2 automatically when internet connectivity is available.
+</p>
 
 - **Stack:** Tauri 2 · Svelte 5 · TypeScript · Vite · Tailwind CSS v4 · Rust
 - **Local Storage:** SQLite (desktop & mobile) · IndexedDB + Dexie.js (Web / PWA)

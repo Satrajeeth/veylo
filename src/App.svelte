@@ -195,11 +195,11 @@
   >
     <div>
       <div class="flex items-center justify-between px-2">
-        <div class="flex items-center gap-2">
-          <img src="/icon.svg" alt="Veylo" class="h-7 w-7 rounded-lg" />
+        <div class="flex items-center gap-2.5">
+          <img src="/logo.png" alt="Veylo logo" class="h-8 w-8 rounded-lg shadow-sm" />
           <div>
-            <div class="text-sm font-bold leading-none">Veylo</div>
-            <div class="muted text-[11px]">local-first</div>
+            <div class="text-base font-bold tracking-tight leading-none">Veylo</div>
+            <div class="muted mt-0.5 text-[11px]">local-first</div>
           </div>
         </div>
         <button class="btn px-2 py-1 text-xs" onclick={toggleTheme} title="Toggle theme">
@@ -253,6 +253,10 @@
       style="background: var(--surface); border-color: var(--border);"
     >
       <div class="flex flex-wrap items-center gap-2">
+        <div class="flex items-center gap-1.5 pr-1 md:hidden">
+          <img src="/logo.png" alt="Veylo" class="h-6 w-6 rounded-md" />
+          <span class="text-sm font-bold tracking-tight">Veylo</span>
+        </div>
         <span
           class="badge"
           style={!$appState.isOnline
@@ -660,8 +664,13 @@
         </section>
 
       {:else if $appState.page === 'auth'}
-        <h1 class="text-xl font-bold">Accounts & Zero-Backend Auth</h1>
-        <p class="muted mt-1 text-xs">Native apps use GitHub OAuth Device Flow directly. Web/PWA works with zero backend via a fine-grained PAT.</p>
+        <div class="flex items-center gap-3">
+          <img src="/logo.png" alt="Veylo" class="h-10 w-10 rounded-xl shadow-sm" />
+          <div>
+            <h1 class="text-xl font-bold leading-tight">Veylo Accounts & Zero-Backend Auth</h1>
+            <p class="muted mt-0.5 text-xs">Native apps use GitHub OAuth Device Flow directly. Web/PWA works with zero backend via a fine-grained PAT.</p>
+          </div>
+        </div>
 
         <div class="mt-4 grid gap-4 lg:grid-cols-2">
           <form class="card space-y-3 p-4" onsubmit={submitPat}>
