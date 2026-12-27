@@ -591,6 +591,18 @@ export async function toggleRepoSyncSelection(repoId: string): Promise<void> {
   await refreshFromLocalDb();
 }
 
+export async function setAllReposSyncSelection(selected: boolean): Promise<void> {
+  const active = get(appState).activeAccount;
+  if (!storage || !active) return;
+  const repos = await storage.getAll('repositories', active.local_id);
+  const ts = nowIso();
+  await storage.bulkPut(
+    'repositories',
+    repos.map((r) => ({ ...r, selected_for_sync: selected, local_updated_at: ts })),
+  );
+  await refreshFromLocalDb();
+}
+
 export async function setSimulatedOffline(offline: boolean): Promise<void> {
   connectivity?.setState(offline ? 'offline' : 'online');
   appState.update((s) => ({ ...s, isOnline: !offline }));

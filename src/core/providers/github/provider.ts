@@ -6,6 +6,7 @@ import {
   type RemoteIssue,
   type RemoteProject,
   type RemoteProjectField,
+  type RemoteProjectHeader,
   type RemoteProjectItem,
   type RemoteRepository,
   type RemoteViewer,
@@ -87,6 +88,19 @@ function mapComment(raw: GhCommentApi): RemoteComment {
     updatedAt: raw.updated_at,
   };
 }
+
+const PROJECT_HEADERS_QUERY = `
+query VeyloProjectHeaders($login: String!) {
+  user(login: $login) {
+    projectsV2(first: 20) {
+      nodes {
+        id
+        number
+        updatedAt
+      }
+    }
+  }
+}`;
 
 const PROJECTS_V2_QUERY = `
 query VeyloListProjects($login: String!) {
@@ -189,6 +203,22 @@ export class GitHubProvider implements TaskProvider {
       defaultBranch: r.default_branch,
       openIssuesCount: r.open_issues_count,
       updatedAt: r.updated_at,
+    }));
+  }
+
+  async listProjectHeaders(owner: string): Promise<RemoteProjectHeader[]> {
+    interface HeaderRes {
+      user?: {
+        projectsV2?: {
+          nodes: { id: string; number: number; updatedAt: string }[];
+        };
+      };
+    }
+    const data = await this.client.graphql<HeaderRes>(PROJECT_HEADERS_QUERY, { login: owner });
+    return (data.user?.projectsV2?.nodes ?? []).map((n) => ({
+      remoteId: n.id,
+      number: n.number,
+      updatedAt: n.updatedAt,
     }));
   }
 

@@ -69,6 +69,7 @@ class MockGitHubServer implements TaskProvider {
     },
   ];
   statusUpdateCalls = 0;
+  listProjectsCalls = 0;
 
   async getViewer() {
     return { remoteId: 'U_1', login: 'sat', displayName: 'Sat', avatarUrl: null, scopes: ['repo', 'project'] };
@@ -88,7 +89,15 @@ class MockGitHubServer implements TaskProvider {
       },
     ];
   }
+  async listProjectHeaders() {
+    return this.projects.map((p) => ({
+      remoteId: p.remoteId,
+      number: p.number,
+      updatedAt: p.updatedAt,
+    }));
+  }
   async listProjects() {
+    this.listProjectsCalls += 1;
     return structuredClone(this.projects);
   }
   async pullRepositoryIssues() {
@@ -207,6 +216,11 @@ describe('Core Prototype Gate: offline -> edit -> restart -> reconnect -> conver
     expect(seenPhases).toContain('repos');
     expect(seenPhases).toContain('issues');
     expect(seenPhases).toContain('projects');
+    expect(remote.listProjectsCalls).toBe(1);
+
+    // 1b. Second pull with unchanged project headers skips heavy listProjects() call!
+    await engine1.syncNow('manual');
+    expect(remote.listProjectsCalls).toBe(1);
     const repos = await storage1.getAll('repositories', accountId);
     const existingIssue = (await storage1.getAll('issues', accountId))[0];
     const projItem = (await storage1.getAll('project_items', accountId))[0];

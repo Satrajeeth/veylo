@@ -339,79 +339,123 @@ export class SyncEngine {
       });
     }
 
-    // 3. Projects V2 for account owner
+    // 3. Projects V2 delta sync (check lightweight updatedAt headers first!)
     await this.reportProgress('projects', 0, 1, 'Checking Projects V2…');
-    const remoteProjects = await provider.listProjects(account.login);
     const existingProjects = await storage.getAll('projects', accountId);
     const projByRemoteId = new Map(existingProjects.filter((p) => p.remote_id).map((p) => [p.remote_id!, p]));
-    const allLocalIssues = await storage.getAll('issues', accountId);
-    const issueByRemoteId = new Map(allLocalIssues.filter((i) => i.remote_id).map((i) => [i.remote_id!, i]));
 
-    for (const rp of remoteProjects) {
-      const existingProj = projByRemoteId.get(rp.remoteId);
-      const projLocalId = existingProj?.local_id ?? createId();
-      const projRec: ProjectRecord = {
-        local_id: projLocalId,
-        remote_id: rp.remoteId,
-        account_id: accountId,
-        remote_updated_at: rp.updatedAt,
-        local_updated_at: nowIso(),
-        sync_state: 'synced',
-        owner: rp.owner,
-        number: rp.number,
-        title: rp.title,
-        short_description: rp.shortDescription,
-        url: rp.url,
-        is_closed: rp.isClosed,
-        selected_for_sync: existingProj ? existingProj.selected_for_sync : true,
-      };
-      await storage.put('projects', projRec);
+    let projectsNeedFullPull = true;
+    let totalProjectsCount = existingProjects.length;
+    let updatedProjectsCount = 0;
 
-      const existingFields = await storage.query('project_fields', (f) => f.project_local_id === projLocalId, accountId);
-      const fieldByRemoteId = new Map(existingFields.filter((f) => f.remote_id).map((f) => [f.remote_id!, f]));
-      for (const rf of rp.fields) {
-        const ef = fieldByRemoteId.get(rf.remoteId);
-        const fRec: ProjectFieldRecord = {
-          local_id: ef?.local_id ?? createId(),
-          remote_id: rf.remoteId,
+    if (typeof provider.listProjectHeaders === 'function') {
+      const headers = await provider.listProjectHeaders(account.login);
+      totalProjectsCount = headers.length;
+      const checkpoints = await storage.getAll('sync_checkpoints', accountId);
+      const cpByScope = new Map(checkpoints.map((c) => [c.scope_key, c]));
+
+      projectsNeedFullPull = headers.some((h) => {
+        const cp = cpByScope.get(`project:${account.login}#${h.number}`);
+        const existing = projByRemoteId.get(h.remoteId);
+        return !existing || !cp || cp.cursor !== h.updatedAt;
+      });
+    }
+
+    if (projectsNeedFullPull) {
+      const remoteProjects = await provider.listProjects(account.login);
+      totalProjectsCount = remoteProjects.length;
+      const allLocalIssues = await storage.getAll('issues', accountId);
+      const issueByRemoteId = new Map(allLocalIssues.filter((i) => i.remote_id).map((i) => [i.remote_id!, i]));
+
+      for (const rp of remoteProjects) {
+        const scopeKey = `project:${rp.owner}#${rp.number}`;
+        const existingCps = await storage.query('sync_checkpoints', (c) => c.scope_key === scopeKey, accountId);
+        const existingCp = existingCps[0] ?? null;
+        const existingProj = projByRemoteId.get(rp.remoteId);
+
+        // Skip unchanged projects completely
+        if (existingProj && existingCp?.cursor === rp.updatedAt) {
+          continue;
+        }
+        updatedProjectsCount += 1;
+
+        const projLocalId = existingProj?.local_id ?? createId();
+        const projRec: ProjectRecord = {
+          local_id: projLocalId,
+          remote_id: rp.remoteId,
           account_id: accountId,
           remote_updated_at: rp.updatedAt,
           local_updated_at: nowIso(),
           sync_state: 'synced',
-          project_local_id: projLocalId,
-          name: rf.name,
-          data_type: rf.dataType,
-          options: rf.options,
+          owner: rp.owner,
+          number: rp.number,
+          title: rp.title,
+          short_description: rp.shortDescription,
+          url: rp.url,
+          is_closed: rp.isClosed,
+          selected_for_sync: existingProj ? existingProj.selected_for_sync : true,
         };
-        await storage.put('project_fields', fRec);
-      }
+        await storage.put('projects', projRec);
 
-      const existingItems = await storage.query('project_items', (it) => it.project_local_id === projLocalId, accountId);
-      const itemByRemoteId = new Map(existingItems.filter((it) => it.remote_id).map((it) => [it.remote_id!, it]));
-      for (let i = 0; i < rp.items.length; i += 1) {
-        const ri = rp.items[i];
-        const ei = itemByRemoteId.get(ri.remoteId);
-        if (ei && (ei.sync_state === 'pending' || ei.sync_state === 'conflict')) {
-          continue;
+        const existingFields = await storage.query('project_fields', (f) => f.project_local_id === projLocalId, accountId);
+        const fieldByRemoteId = new Map(existingFields.filter((f) => f.remote_id).map((f) => [f.remote_id!, f]));
+        for (const rf of rp.fields) {
+          const ef = fieldByRemoteId.get(rf.remoteId);
+          const fRec: ProjectFieldRecord = {
+            local_id: ef?.local_id ?? createId(),
+            remote_id: rf.remoteId,
+            account_id: accountId,
+            remote_updated_at: rp.updatedAt,
+            local_updated_at: nowIso(),
+            sync_state: 'synced',
+            project_local_id: projLocalId,
+            name: rf.name,
+            data_type: rf.dataType,
+            options: rf.options,
+          };
+          await storage.put('project_fields', fRec);
         }
-        const linkedIssue = ri.issueRemoteId ? issueByRemoteId.get(ri.issueRemoteId) : undefined;
-        const itemRec: ProjectItemRecord = {
-          local_id: ei?.local_id ?? createId(),
-          remote_id: ri.remoteId,
+
+        const existingItems = await storage.query('project_items', (it) => it.project_local_id === projLocalId, accountId);
+        const itemByRemoteId = new Map(existingItems.filter((it) => it.remote_id).map((it) => [it.remote_id!, it]));
+        for (let i = 0; i < rp.items.length; i += 1) {
+          const ri = rp.items[i];
+          const ei = itemByRemoteId.get(ri.remoteId);
+          if (ei && (ei.sync_state === 'pending' || ei.sync_state === 'conflict')) {
+            continue;
+          }
+          // Skip unchanged items to avoid redundant DB writes
+          if (ei && ei.remote_updated_at === ri.updatedAt) {
+            continue;
+          }
+          const linkedIssue = ri.issueRemoteId ? issueByRemoteId.get(ri.issueRemoteId) : undefined;
+          const itemRec: ProjectItemRecord = {
+            local_id: ei?.local_id ?? createId(),
+            remote_id: ri.remoteId,
+            account_id: accountId,
+            remote_updated_at: ri.updatedAt,
+            local_updated_at: nowIso(),
+            sync_state: 'synced',
+            project_local_id: projLocalId,
+            content_type: ri.contentType,
+            issue_local_id: linkedIssue?.local_id ?? ei?.issue_local_id ?? null,
+            title: ri.title,
+            body: ri.body,
+            status: ri.status,
+            priority: ri.priority,
+            position: ei?.position ?? i,
+          };
+          await storage.put('project_items', itemRec);
+        }
+
+        await storage.put('sync_checkpoints', {
+          local_id: existingCp?.local_id ?? createId(),
           account_id: accountId,
-          remote_updated_at: ri.updatedAt,
-          local_updated_at: nowIso(),
-          sync_state: 'synced',
-          project_local_id: projLocalId,
-          content_type: ri.contentType,
-          issue_local_id: linkedIssue?.local_id ?? ei?.issue_local_id ?? null,
-          title: ri.title,
-          body: ri.body,
-          status: ri.status,
-          priority: ri.priority,
-          position: ei?.position ?? i,
-        };
-        await storage.put('project_items', itemRec);
+          scope_key: scopeKey,
+          cursor: rp.updatedAt,
+          etag: null,
+          last_synced_at: nowIso(),
+        });
       }
     }
 
@@ -419,7 +463,7 @@ export class SyncEngine {
       accountId,
       'info',
       'pull',
-      `Pull complete: ${selectedRepos.length} repo(s) (${unchangedReposCount} unchanged), ${pulledIssuesCount} issue(s) updated, ${remoteProjects.length} project(s).`,
+      `Pull complete: ${selectedRepos.length} repo(s) (${unchangedReposCount} unchanged), ${pulledIssuesCount} issue(s) updated, ${updatedProjectsCount}/${totalProjectsCount} project(s) updated.`,
     );
   }
 

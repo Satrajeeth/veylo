@@ -20,6 +20,7 @@
     retryOutboxOp,
     selectIssue,
     setActiveProject,
+    setAllReposSyncSelection,
     setPage,
     setSimulatedOffline,
     setSyncIntervalMinutes,
@@ -730,7 +731,13 @@
         <h1 class="text-xl font-bold">Settings</h1>
         <div class="mt-4 grid gap-4 lg:grid-cols-2">
           <div class="card space-y-3 p-4">
-            <h2 class="text-sm font-semibold">Selective Repository Sync</h2>
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h2 class="text-sm font-semibold">Selective Repository Sync</h2>
+              <div class="flex gap-1.5">
+                <button class="btn px-2 py-1 text-xs" onclick={() => void setAllReposSyncSelection(true)}>Select all</button>
+                <button class="btn px-2 py-1 text-xs" onclick={() => void setAllReposSyncSelection(false)}>Select none</button>
+              </div>
+            </div>
             <p class="muted text-xs">Avoids downloading every repository and attachment automatically.</p>
             <div class="space-y-2">
               {#each $appState.repositories as r}

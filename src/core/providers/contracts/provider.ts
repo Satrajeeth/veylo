@@ -94,12 +94,19 @@ export interface RateLimitSnapshot {
   retryAfterMs: number | null;
 }
 
+export interface RemoteProjectHeader {
+  remoteId: string;
+  number: number;
+  updatedAt: string;
+}
+
 export interface TaskProvider {
   readonly id: ProviderId;
   readonly displayName: string;
 
   getViewer(): Promise<RemoteViewer>;
   listRepositories(): Promise<RemoteRepository[]>;
+  listProjectHeaders?(owner: string): Promise<RemoteProjectHeader[]>;
   listProjects(owner: string): Promise<RemoteProject[]>;
   pullRepositoryIssues(args: {
     owner: string;
