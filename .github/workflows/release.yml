@@ -1,0 +1,81 @@
+name: Release Builds
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+jobs:
+  web-pwa:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm test && npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: veylo-web-pwa
+          path: dist/
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci && npm run build
+      - name: Build macOS Tauri bundle
+        run: npx --yes @tauri-apps/cli@2 build --bundles dmg,app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: veylo-macos
+          path: src-tauri/target/release/bundle/dmg/*.dmg
+
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
+      - name: Install Tauri Linux deps & build Android APK
+        run: |
+          npm ci && npm run build
+          npx --yes @tauri-apps/cli@2 android init --ci || true
+          npx --yes @tauri-apps/cli@2 android build --apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: veylo-android-apk
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
+
+  ios:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim
+      - name: Build unsigned iOS simulator archive
+        run: |
+          npm ci && npm run build
+          npx --yes @tauri-apps/cli@2 ios init --ci || true
+          npx --yes @tauri-apps/cli@2 ios build --target aarch64-apple-ios-sim

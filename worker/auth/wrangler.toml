@@ -1,0 +1,7 @@
+name = "veylo-web-auth"
+main = "src/index.ts"
+compatibility_date = "2025-01-01"
+
+# Configure in Cloudflare Dashboard / wrangler vars (no secrets needed for Device Flow):
+# [vars]
+# ALLOWED_ORIGINS = "https://veylo.pages.dev,http://localhost:1420"

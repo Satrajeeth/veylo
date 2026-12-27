@@ -1,0 +1,18 @@
+{
+  "name": "Veylo",
+  "short_name": "Veylo",
+  "description": "Lightweight, offline-first GitHub issues, tasks, and Projects V2 workspace.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#2563eb",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
