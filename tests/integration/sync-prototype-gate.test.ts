@@ -189,12 +189,24 @@ describe('Core Prototype Gate: offline -> edit -> restart -> reconnect -> conver
     });
 
     const remote = new MockGitHubServer();
+    const seenPhases: string[] = [];
     const conn1 = new ConnectivityMonitor({ initialState: 'online' });
-    const engine1 = new SyncEngine({ storage: storage1, provider: remote, accountId, connectivity: conn1 });
+    const engine1 = new SyncEngine({
+      storage: storage1,
+      provider: remote,
+      accountId,
+      connectivity: conn1,
+      onStatusChange: (snap) => {
+        if (snap.progress) seenPhases.push(snap.progress.phase);
+      },
+    });
     await engine1.initialize();
 
     // 1. Initial pull
     await engine1.syncNow('launch');
+    expect(seenPhases).toContain('repos');
+    expect(seenPhases).toContain('issues');
+    expect(seenPhases).toContain('projects');
     const repos = await storage1.getAll('repositories', accountId);
     const existingIssue = (await storage1.getAll('issues', accountId))[0];
     const projItem = (await storage1.getAll('project_items', accountId))[0];

@@ -24,6 +24,14 @@ export type SyncStatusKind =
   | 'auth_required'
   | 'error';
 
+export interface SyncProgress {
+  phase: 'push' | 'repos' | 'issues' | 'projects';
+  current: number;
+  total: number;
+  label: string;
+  updatedAt: string;
+}
+
 export interface SyncStatusSnapshot {
   status: SyncStatusKind;
   lastSyncedAt: string | null;
@@ -31,6 +39,7 @@ export interface SyncStatusSnapshot {
   conflictCount: number;
   rateLimit: RateLimitSnapshot;
   lastError: string | null;
+  progress: SyncProgress | null;
 }
 
 export interface SyncEngineOptions {
@@ -51,6 +60,7 @@ export class SyncEngine {
   private status: SyncStatusKind = 'idle';
   private lastSyncedAt: string | null = null;
   private lastError: string | null = null;
+  private progress: SyncProgress | null = null;
   private rateLimitedUntilMs: number | null = null;
   private inProgress = false;
   private rerunRequested = false;
@@ -121,12 +131,24 @@ export class SyncEngine {
       conflictCount: openConflicts.length,
       rateLimit: this.options.provider.getRateLimit(),
       lastError: this.lastError,
+      progress: this.progress,
     };
   }
 
   private async emitStatus(): Promise<void> {
     if (!this.options.onStatusChange) return;
     this.options.onStatusChange(await this.getStatus());
+  }
+
+  private async reportProgress(phase: SyncProgress['phase'], current: number, total: number, label: string): Promise<void> {
+    this.progress = {
+      phase,
+      current,
+      total,
+      label,
+      updatedAt: nowIso(),
+    };
+    await this.emitStatus();
   }
 
   /**
@@ -162,6 +184,7 @@ export class SyncEngine {
     this.inProgress = true;
     this.status = 'syncing';
     this.lastError = null;
+    this.progress = { phase: 'push', current: 0, total: 0, label: 'Starting sync…', updatedAt: nowIso() };
     await this.emitStatus();
 
     try {
@@ -194,6 +217,7 @@ export class SyncEngine {
       }
     } finally {
       this.inProgress = false;
+      this.progress = null;
       await this.emitStatus();
     }
 
@@ -211,6 +235,7 @@ export class SyncEngine {
     if (!account) return;
 
     // 1. Repositories (only pull metadata; issues fetched only for selected repos)
+    await this.reportProgress('repos', 0, 1, 'Checking repositories…');
     const remoteRepos = await provider.listRepositories();
     const existingRepos = await storage.getAll('repositories', accountId);
     const repoByRemoteId = new Map(existingRepos.filter((r) => r.remote_id).map((r) => [r.remote_id!, r]));
@@ -240,11 +265,19 @@ export class SyncEngine {
     });
     await storage.bulkPut('repositories', toStoreRepos);
 
-    // 2. Pull issues incrementally for selected repos only
+    // 2. Pull issues incrementally for selected repos only (since + ETag diff)
     const selectedRepos = toStoreRepos.filter((r) => r.selected_for_sync);
     let pulledIssuesCount = 0;
+    let unchangedReposCount = 0;
 
-    for (const repo of selectedRepos) {
+    for (let rIdx = 0; rIdx < selectedRepos.length; rIdx += 1) {
+      const repo = selectedRepos[rIdx];
+      await this.reportProgress(
+        'issues',
+        rIdx + 1,
+        selectedRepos.length,
+        `Checking ${repo.full_name} (${rIdx + 1}/${selectedRepos.length})…`,
+      );
       const scopeKey = `repo:${repo.full_name}:issues`;
       const checkpoints = await storage.query('sync_checkpoints', (c) => c.scope_key === scopeKey, accountId);
       const cp = checkpoints[0] ?? null;
@@ -256,7 +289,10 @@ export class SyncEngine {
         etag: cp?.etag ?? repo.etag ?? null,
       });
 
-      if (res.notModified) continue;
+      if (res.notModified) {
+        unchangedReposCount += 1;
+        continue;
+      }
 
       const existingIssues = await storage.query('issues', (i) => i.repository_local_id === repo.local_id, accountId);
       const byRemoteId = new Map(existingIssues.filter((i) => i.remote_id).map((i) => [i.remote_id!, i]));
@@ -304,6 +340,7 @@ export class SyncEngine {
     }
 
     // 3. Projects V2 for account owner
+    await this.reportProgress('projects', 0, 1, 'Checking Projects V2…');
     const remoteProjects = await provider.listProjects(account.login);
     const existingProjects = await storage.getAll('projects', accountId);
     const projByRemoteId = new Map(existingProjects.filter((p) => p.remote_id).map((p) => [p.remote_id!, p]));
@@ -382,12 +419,13 @@ export class SyncEngine {
       accountId,
       'info',
       'pull',
-      `Pull complete: ${selectedRepos.length} repo(s), ${pulledIssuesCount} issue(s) updated, ${remoteProjects.length} project(s).`,
+      `Pull complete: ${selectedRepos.length} repo(s) (${unchangedReposCount} unchanged), ${pulledIssuesCount} issue(s) updated, ${remoteProjects.length} project(s).`,
     );
   }
 
   async pushOutbox(): Promise<number> {
     let processed = 0;
+    const totalPending = Math.max(0, await this.queue.getPendingCount(this.options.accountId));
     // Loop until no ready operations remain (handles newly unblocked dependent ops)
     while (true) {
       const ready = await this.queue.getReadyOperations(this.options.accountId);
@@ -395,6 +433,12 @@ export class SyncEngine {
 
       let progressedThisPass = false;
       for (const candidate of ready) {
+        await this.reportProgress(
+          'push',
+          Math.min(processed + 1, Math.max(totalPending, processed + 1)),
+          Math.max(totalPending, processed + 1),
+          `Pushing ${candidate.operation.toLowerCase().replaceAll('_', ' ')} (${processed + 1}/${Math.max(totalPending, processed + 1)})…`,
+        );
         const op = await this.queue.markInFlight(candidate.operation_id);
         if (!op) continue;
         try {

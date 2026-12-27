@@ -100,6 +100,7 @@ const initialState: AppState = {
     conflictCount: 0,
     rateLimit: { remaining: null, limit: null, resetAt: null, retryAfterMs: null },
     lastError: null,
+    progress: null,
   },
   isOnline: true,
   selectedIssueId: null,

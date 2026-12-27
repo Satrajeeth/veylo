@@ -97,6 +97,12 @@
 
   let pullRequests = $derived($appState.issues.filter((i) => i.is_pull_request));
   let openConflicts = $derived($appState.conflicts.filter((c) => c.status === 'open'));
+  let syncProgress = $derived($appState.syncStatus.progress);
+  let syncProgressPct = $derived(
+    syncProgress && syncProgress.total > 0
+      ? Math.min(100, Math.round((syncProgress.current / syncProgress.total) * 100))
+      : null,
+  );
   let pendingOps = $derived($appState.outbox.filter((o) => o.state !== 'SYNCED'));
   let selectedIssue = $derived($appState.issues.find((i) => i.local_id === $appState.selectedIssueId) ?? null);
   let activeProject = $derived(
@@ -242,10 +248,10 @@
   <div class="flex min-w-0 flex-1 flex-col">
     <!-- Top Sync Status Bar -->
     <header
-      class="flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5"
+      class="relative flex flex-wrap items-center justify-between gap-2 border-b px-4 py-2.5"
       style="background: var(--surface); border-color: var(--border);"
     >
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <span
           class="badge"
           style={!$appState.isOnline
@@ -259,6 +265,7 @@
           {#if !$appState.isOnline}
             Offline
           {:else if $appState.syncStatus.status === 'syncing'}
+            <span class="sync-spinner"></span>
             Syncing…
           {:else if openConflicts.length > 0}
             {openConflicts.length} Conflict{openConflicts.length === 1 ? '' : 's'}
@@ -267,15 +274,30 @@
           {/if}
         </span>
         <span class="muted text-xs">
-          {pendingOps.length} pending
-          {#if $appState.syncStatus.lastSyncedAt}
-            · last sync {new Date($appState.syncStatus.lastSyncedAt).toLocaleTimeString()}
+          {#if $appState.syncStatus.status === 'syncing' && $appState.syncStatus.progress}
+            {$appState.syncStatus.progress.label}
+          {:else}
+            {pendingOps.length} pending
+            {#if $appState.syncStatus.lastSyncedAt}
+              · last sync {new Date($appState.syncStatus.lastSyncedAt).toLocaleTimeString()}
+            {/if}
           {/if}
         </span>
       </div>
 
       <div class="flex items-center gap-2">
-        <button class="btn text-xs" onclick={triggerManualSync}>Sync now</button>
+        <button
+          class="btn text-xs"
+          onclick={triggerManualSync}
+          disabled={$appState.syncStatus.status === 'syncing'}
+        >
+          {#if $appState.syncStatus.status === 'syncing'}
+            <span class="sync-spinner"></span>
+            Syncing…
+          {:else}
+            Sync now
+          {/if}
+        </button>
         <button
           class="btn btn-primary text-xs"
           onclick={() => (showNewIssue = true)}
@@ -284,6 +306,23 @@
           + New Issue
         </button>
       </div>
+
+      {#if $appState.syncStatus.status === 'syncing'}
+        <div
+          role="progressbar"
+          aria-label="Synchronization progress"
+          aria-valuemin={0}
+          aria-valuemax={100}
+          aria-valuenow={syncProgressPct ?? undefined}
+          class="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden"
+          style="background: var(--accent-soft);"
+        >
+          <div
+            class={syncProgressPct !== null ? 'h-full transition-all duration-200' : 'h-full sync-progress-indeterminate'}
+            style="background: var(--accent); {syncProgressPct !== null ? `width: ${syncProgressPct}%;` : ''}"
+          ></div>
+        </div>
+      {/if}
     </header>
 
     {#if $appState.error}
