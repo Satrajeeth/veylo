@@ -1,4 +1,5 @@
 use std::sync::Mutex;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use tauri::Manager;
 
 const SERVICE_NAME: &str = "dev.veylo.app";
@@ -6,7 +7,7 @@ const SERVICE_NAME: &str = "dev.veylo.app";
 /// Fallback in-memory map used only on targets without `keyring` (Android/iOS)
 /// until platform Keystore / Keychain plugins are wired during mobile build.
 #[derive(Default)]
-struct FallbackSecrets(Mutex<std::collections::HashMap<String, String>>);
+struct FallbackSecrets(#[allow(dead_code)] Mutex<std::collections::HashMap<String, String>>);
 
 fn validate_key(key: &str) -> Result<(), String> {
     if key.is_empty() || key.len() > 128 {
@@ -33,7 +34,7 @@ fn secret_set(
         let _ = fallback;
         let entry = keyring::Entry::new(SERVICE_NAME, &key).map_err(|e| e.to_string())?;
         entry.set_password(&value).map_err(|e| e.to_string())?;
-        return Ok(());
+        Ok(())
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
@@ -53,11 +54,11 @@ fn secret_get(
     {
         let _ = fallback;
         let entry = keyring::Entry::new(SERVICE_NAME, &key).map_err(|e| e.to_string())?;
-        return match entry.get_password() {
+        match entry.get_password() {
             Ok(pw) => Ok(Some(pw)),
             Err(keyring::Error::NoEntry) => Ok(None),
             Err(e) => Err(e.to_string()),
-        };
+        }
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {
@@ -76,10 +77,10 @@ fn secret_delete(
     {
         let _ = fallback;
         let entry = keyring::Entry::new(SERVICE_NAME, &key).map_err(|e| e.to_string())?;
-        return match entry.delete_credential() {
+        match entry.delete_credential() {
             Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
             Err(e) => Err(e.to_string()),
-        };
+        }
     }
     #[cfg(any(target_os = "android", target_os = "ios"))]
     {

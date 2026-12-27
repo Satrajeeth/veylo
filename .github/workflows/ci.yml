@@ -28,6 +28,8 @@ jobs:
         working-directory: src-tauri
     steps:
       - uses: actions/checkout@v4
+      - name: Ensure frontend dist exists for Tauri context macro
+        run: mkdir -p ../dist && printf '<!doctype html><title>Veylo</title>' > ../dist/index.html
       - name: Install system libraries for Tauri on Linux
         run: |
           sudo apt-get update
