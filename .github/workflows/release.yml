@@ -32,7 +32,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci && npm run build
       - name: Build macOS Tauri bundle
-        run: npx --yes @tauri-apps/cli@2 build --bundles dmg,app
+        run: npm run tauri -- build --bundles dmg,app
       - uses: actions/upload-artifact@v4
         with:
           name: veylo-macos
@@ -52,12 +52,12 @@ jobs:
           java-version: 17
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,x86_64-linux-android
-      - name: Install Tauri Linux deps & build Android APK
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - name: Build Android APK
         run: |
           npm ci && npm run build
-          npx --yes @tauri-apps/cli@2 android init --ci || true
-          npx --yes @tauri-apps/cli@2 android build --apk
+          npm run tauri -- android init --ci
+          npm run tauri -- android build --apk --target aarch64
       - uses: actions/upload-artifact@v4
         with:
           name: veylo-android-apk
@@ -74,8 +74,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-apple-ios,aarch64-apple-ios-sim
-      - name: Build unsigned iOS simulator archive
+      - name: Build unsigned iOS simulator app
         run: |
           npm ci && npm run build
-          npx --yes @tauri-apps/cli@2 ios init --ci || true
-          npx --yes @tauri-apps/cli@2 ios build --target aarch64-apple-ios-sim
+          npm run tauri -- ios init --ci
+          npm run tauri -- ios build --target aarch64-sim --debug
