@@ -89,6 +89,34 @@ function mapComment(raw: GhCommentApi): RemoteComment {
   };
 }
 
+const REPO_ISSUES_HIERARCHY_QUERY = `
+query VeyloRepoIssuesHierarchy($owner: String!, $name: String!, $cursor: String, $since: DateTime) {
+  repository(owner: $owner, name: $name) {
+    issues(
+      first: 100
+      after: $cursor
+      filterBy: { since: $since }
+      orderBy: { field: UPDATED_AT, direction: DESC }
+    ) {
+      pageInfo { hasNextPage endCursor }
+      nodes {
+        id
+        number
+        title
+        body
+        state
+        url
+        createdAt
+        updatedAt
+        author { login }
+        labels(first: 20) { nodes { name } }
+        assignees(first: 10) { nodes { login } }
+        parent { id number }
+      }
+    }
+  }
+}`;
+
 const PROJECT_HEADERS_QUERY = `
 query VeyloProjectHeaders($login: String!) {
   user(login: $login) {
@@ -308,6 +336,69 @@ export class GitHubProvider implements TaskProvider {
     });
   }
 
+  async pullRepositoryIssuesWithParents(args: {
+    owner: string;
+    repo: string;
+    since?: string | null;
+  }): Promise<RemoteIssue[]> {
+    interface GqlIssueNode {
+      id: string;
+      number: number;
+      title: string;
+      body?: string | null;
+      state: 'OPEN' | 'CLOSED';
+      url?: string | null;
+      createdAt: string;
+      updatedAt: string;
+      author?: { login: string } | null;
+      labels?: { nodes: { name: string }[] } | null;
+      assignees?: { nodes: { login: string }[] } | null;
+      parent?: { id: string; number: number } | null;
+    }
+    interface GqlRes {
+      repository?: {
+        issues?: {
+          pageInfo: { hasNextPage: boolean; endCursor: string | null };
+          nodes: GqlIssueNode[];
+        };
+      };
+    }
+
+    const out: RemoteIssue[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < 10; page += 1) {
+      const data: GqlRes = await this.client.graphql<GqlRes>(REPO_ISSUES_HIERARCHY_QUERY, {
+        owner: args.owner,
+        name: args.repo,
+        cursor,
+        since: args.since ?? null,
+      });
+      const conn = data.repository?.issues;
+      if (!conn) break;
+      for (const n of conn.nodes ?? []) {
+        out.push({
+          remoteId: n.id,
+          number: n.number,
+          title: n.title,
+          body: n.body ?? '',
+          state: n.state === 'CLOSED' ? 'closed' : 'open',
+          isPullRequest: false,
+          authorLogin: n.author?.login ?? null,
+          labels: (n.labels?.nodes ?? []).map((l) => l.name),
+          assignees: (n.assignees?.nodes ?? []).map((a) => a.login),
+          parentRemoteId: n.parent?.id ?? null,
+          parentNumber: n.parent?.number ?? null,
+          url: n.url ?? null,
+          createdAt: n.createdAt,
+          updatedAt: n.updatedAt,
+        });
+      }
+      if (!conn.pageInfo.hasNextPage || !conn.pageInfo.endCursor) break;
+      cursor = conn.pageInfo.endCursor;
+    }
+    return out;
+  }
+
   async pullRepositoryIssues(args: {
     owner: string;
     repo: string;
@@ -321,8 +412,14 @@ export class GitHubProvider implements TaskProvider {
     if (res.notModified) {
       return { notModified: true, etag: res.etag, issues: [] };
     }
-    const items = Array.isArray(res.data) ? res.data.map(mapIssue) : [];
-    return { notModified: false, etag: res.etag, issues: items };
+    const all: GhIssueApi[] = Array.isArray(res.data) ? [...res.data] : [];
+    let nextUrl = res.nextUrl;
+    for (let page = 1; page < 10 && nextUrl; page += 1) {
+      const nextRes = await this.client.request<GhIssueApi[]>(nextUrl);
+      if (Array.isArray(nextRes.data)) all.push(...nextRes.data);
+      nextUrl = nextRes.nextUrl;
+    }
+    return { notModified: false, etag: res.etag, issues: all.map(mapIssue) };
   }
 
   async listIssueComments(args: { owner: string; repo: string; issueNumber: number }): Promise<RemoteComment[]> {

@@ -30,6 +30,8 @@ export interface RemoteIssue {
   authorLogin: string | null;
   labels: string[];
   assignees: string[];
+  parentRemoteId?: string | null;
+  parentNumber?: number | null;
   url: string | null;
   createdAt: string;
   updatedAt: string;
@@ -114,6 +116,11 @@ export interface TaskProvider {
     since?: string | null;
     etag?: string | null;
   }): Promise<PullRepoResult>;
+  pullRepositoryIssuesWithParents?(args: {
+    owner: string;
+    repo: string;
+    since?: string | null;
+  }): Promise<RemoteIssue[]>;
   listIssueComments(args: { owner: string; repo: string; issueNumber: number }): Promise<RemoteComment[]>;
   listIssueSubIssues?(args: {
     owner: string;

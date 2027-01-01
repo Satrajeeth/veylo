@@ -257,8 +257,10 @@ export class SyncEngine {
         description: rr.description,
         is_private: rr.isPrivate,
         default_branch: rr.defaultBranch,
-        // Avoid eagerly downloading every repo on first login: select up to first 3 by default
-        selected_for_sync: existing ? existing.selected_for_sync : !hasAnySelected && idx < 3,
+        // Auto-select repos that actually have open issues (up to 10) on first login
+        selected_for_sync: existing
+          ? existing.selected_for_sync
+          : !hasAnySelected && (rr.openIssuesCount > 0 || idx < 3),
         open_issues_count: rr.openIssuesCount,
         etag: existing?.etag ?? null,
       };
@@ -282,14 +284,44 @@ export class SyncEngine {
       const checkpoints = await storage.query('sync_checkpoints', (c) => c.scope_key === scopeKey, accountId);
       const cp = checkpoints[0] ?? null;
 
-      const res = await provider.pullRepositoryIssues({
-        owner: repo.owner,
-        repo: repo.name,
-        since: cp?.cursor ?? null,
-        etag: cp?.etag ?? repo.etag ?? null,
-      });
+      type ResIssues = Awaited<ReturnType<typeof provider.pullRepositoryIssues>>['issues'];
+      let fetchedIssues: ResIssues = [];
+      let nextEtag: string | null = cp?.etag ?? repo.etag ?? null;
+      let notModified = false;
 
-      if (res.notModified) {
+      // Fast path: single paginated GraphQL call fetches ALL issues + parent Epic links in 1-2 requests!
+      if (typeof provider.pullRepositoryIssuesWithParents === 'function') {
+        try {
+          fetchedIssues = await provider.pullRepositoryIssuesWithParents({
+            owner: repo.owner,
+            repo: repo.name,
+            since: cp?.cursor ?? null,
+          });
+          nextEtag = null;
+        } catch {
+          const res = await provider.pullRepositoryIssues({
+            owner: repo.owner,
+            repo: repo.name,
+            since: cp?.cursor ?? null,
+            etag: cp?.etag ?? repo.etag ?? null,
+          });
+          notModified = res.notModified;
+          nextEtag = res.etag;
+          fetchedIssues = res.issues;
+        }
+      } else {
+        const res = await provider.pullRepositoryIssues({
+          owner: repo.owner,
+          repo: repo.name,
+          since: cp?.cursor ?? null,
+          etag: cp?.etag ?? repo.etag ?? null,
+        });
+        notModified = res.notModified;
+        nextEtag = res.etag;
+        fetchedIssues = res.issues;
+      }
+
+      if (notModified) {
         unchangedReposCount += 1;
         continue;
       }
@@ -299,7 +331,7 @@ export class SyncEngine {
       const byNumber = new Map(existingIssues.filter((i) => i.number !== null).map((i) => [i.number!, i]));
 
       let newestUpdated = cp?.cursor ?? null;
-      for (const ri of res.issues) {
+      for (const ri of fetchedIssues) {
         if (!newestUpdated || ri.updatedAt > newestUpdated) newestUpdated = ri.updatedAt;
         const local = byRemoteId.get(ri.remoteId) ?? byNumber.get(ri.number);
         // Never silently overwrite a locally pending/conflicted issue during pull
@@ -326,7 +358,39 @@ export class SyncEngine {
           created_at: ri.createdAt,
         };
         await storage.put('issues', record);
+        byRemoteId.set(record.remote_id!, record);
+        if (record.number !== null) byNumber.set(record.number, record);
         pulledIssuesCount += 1;
+      }
+
+      // Wire parent -> child Epic/subpart relationships in memory with ZERO extra HTTP requests!
+      const parentLinked = fetchedIssues.filter((ri) => ri.parentRemoteId || ri.parentNumber);
+      if (parentLinked.length > 0) {
+        const existingRels = await storage.getAll('issue_relationships', accountId);
+        const existingPairs = new Set(
+          existingRels.map((r) => `${r.parent_issue_local_id}->${r.child_issue_local_id}`),
+        );
+        for (const ri of parentLinked) {
+          const child = byRemoteId.get(ri.remoteId) ?? byNumber.get(ri.number);
+          const parent =
+            (ri.parentRemoteId ? byRemoteId.get(ri.parentRemoteId) : undefined) ??
+            (ri.parentNumber ? byNumber.get(ri.parentNumber) : undefined);
+          if (!child || !parent) continue;
+          const pairKey = `${parent.local_id}->${child.local_id}`;
+          if (existingPairs.has(pairKey)) continue;
+          existingPairs.add(pairKey);
+          await storage.put('issue_relationships', {
+            local_id: createId(),
+            remote_id: `${parent.remote_id ?? parent.number}:${child.remote_id ?? child.number}`,
+            account_id: accountId,
+            remote_updated_at: nowIso(),
+            local_updated_at: nowIso(),
+            sync_state: 'synced',
+            parent_issue_local_id: parent.local_id,
+            child_issue_local_id: child.local_id,
+            relation_type: 'subtask',
+          });
+        }
       }
 
       await storage.put('sync_checkpoints', {
@@ -334,53 +398,9 @@ export class SyncEngine {
         account_id: accountId,
         scope_key: scopeKey,
         cursor: newestUpdated,
-        etag: res.etag,
+        etag: nextEtag,
         last_synced_at: nowIso(),
       });
-
-      // Pull GitHub sub-issue hierarchy relationships (Epic -> Subparts) when supported
-      if (typeof provider.listIssueSubIssues === 'function' && res.issues.length > 0) {
-        const refreshedIssues = await storage.query(
-          'issues',
-          (i) => i.repository_local_id === repo.local_id && !i.is_pull_request,
-          accountId,
-        );
-        const byRemote = new Map(refreshedIssues.filter((i) => i.remote_id).map((i) => [i.remote_id!, i]));
-        const byNum = new Map(refreshedIssues.filter((i) => i.number !== null).map((i) => [i.number!, i]));
-        const existingRels = await storage.getAll('issue_relationships', accountId);
-        const existingPairs = new Set(
-          existingRels.map((r) => `${r.parent_issue_local_id}->${r.child_issue_local_id}`),
-        );
-
-        for (const ri of res.issues) {
-          if (ri.isPullRequest) continue;
-          const parentLocal = byRemote.get(ri.remoteId) ?? byNum.get(ri.number);
-          if (!parentLocal) continue;
-          const subIssues = await provider.listIssueSubIssues({
-            owner: repo.owner,
-            repo: repo.name,
-            issueNumber: ri.number,
-          });
-          for (const sub of subIssues) {
-            const childLocal = byRemote.get(sub.remoteId) ?? byNum.get(sub.number);
-            if (!childLocal) continue;
-            const pairKey = `${parentLocal.local_id}->${childLocal.local_id}`;
-            if (existingPairs.has(pairKey)) continue;
-            existingPairs.add(pairKey);
-            await storage.put('issue_relationships', {
-              local_id: createId(),
-              remote_id: `${parentLocal.remote_id ?? ri.number}:${childLocal.remote_id ?? sub.number}`,
-              account_id: accountId,
-              remote_updated_at: nowIso(),
-              local_updated_at: nowIso(),
-              sync_state: 'synced',
-              parent_issue_local_id: parentLocal.local_id,
-              child_issue_local_id: childLocal.local_id,
-              relation_type: 'subtask',
-            });
-          }
-        }
-      }
     }
 
     // 3. Projects V2 delta sync (check lightweight updatedAt headers first!)

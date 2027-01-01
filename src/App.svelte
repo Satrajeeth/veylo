@@ -15,6 +15,7 @@
     createLocalIssue,
     createSubtaskIssue,
     discardOutboxOp,
+    enableAndSyncRepo,
     exportRedactedDiagnostics,
     linkIssueSubtask,
     logoutAccount,
@@ -411,7 +412,11 @@
                   <Icon name="repo" size={13} />
                   <span class="truncate">{r.name}</span>
                 </span>
-                <span class="muted tabular text-[11px]">{repoOpenCounts.get(r.local_id) ?? 0}</span>
+                {#if r.selected_for_sync}
+                  <span class="muted tabular text-[11px]">{repoOpenCounts.get(r.local_id) ?? 0}</span>
+                {:else}
+                  <span class="muted text-[10px]" title="Not synced yet — click to enable">off</span>
+                {/if}
               </button>
             {/each}
           </div>
@@ -784,7 +789,22 @@
                           onQuickAddSubpart={(parentId, title) => void createSubtaskIssue(parentId, title)}
                         />
                       {:else}
-                        <div class="muted p-4 text-xs">No issues in this repository match your filter.</div>
+                        {#if !group.repo.selected_for_sync}
+                          <div class="flex flex-wrap items-center justify-between gap-2 p-4 text-xs">
+                            <span class="muted">
+                              This repository isn't synced yet ({group.repo.open_issues_count} open issue{group.repo.open_issues_count === 1 ? '' : 's'} on GitHub).
+                            </span>
+                            <button
+                              type="button"
+                              class="btn btn-primary !min-h-7 !px-3 text-xs"
+                              onclick={() => void enableAndSyncRepo(group.repo.local_id)}
+                            >
+                              Enable & Sync
+                            </button>
+                          </div>
+                        {:else}
+                          <div class="muted p-4 text-xs">No issues in this repository match your filter.</div>
+                        {/if}
                       {/each}
                     </div>
                   {/if}

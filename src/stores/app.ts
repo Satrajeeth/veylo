@@ -613,6 +613,19 @@ export async function toggleRepoSyncSelection(repoId: string): Promise<void> {
   await refreshFromLocalDb();
 }
 
+export async function enableAndSyncRepo(repoId: string): Promise<void> {
+  if (!storage) return;
+  const r = await storage.get('repositories', repoId);
+  if (!r) return;
+  await storage.put('repositories', {
+    ...r,
+    selected_for_sync: true,
+    local_updated_at: nowIso(),
+  });
+  await refreshFromLocalDb();
+  await triggerManualSync();
+}
+
 export async function setAllReposSyncSelection(selected: boolean): Promise<void> {
   const active = get(appState).activeAccount;
   if (!storage || !active) return;
