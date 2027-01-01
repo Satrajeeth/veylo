@@ -28,3 +28,8 @@ src-tauri/gen/
 Thumbs.db
 .vscode/
 .idea/
+
+# Playwright artifacts
+test-results/
+playwright-report/
+tests/e2e/screenshots/

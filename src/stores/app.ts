@@ -127,12 +127,7 @@ function applyTheme(theme: 'light' | 'dark'): void {
 async function refreshFromLocalDb(): Promise<void> {
   if (!storage) return;
   const accounts = await storage.getAll('accounts');
-  const current = get(appState);
-  let active = accounts.find((a) => a.is_active) ?? accounts[0] ?? null;
-  if (current.activeAccount) {
-    const match = accounts.find((a) => a.local_id === current.activeAccount?.local_id);
-    if (match) active = match;
-  }
+  const active = accounts.find((a) => a.is_active) ?? accounts[0] ?? null;
 
   if (!active) {
     appState.update((s) => ({

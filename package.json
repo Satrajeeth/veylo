@@ -11,6 +11,7 @@
     "tauri": "tauri",
     "typecheck": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
+    "test:e2e": "playwright test",
     "test:watch": "vitest",
     "cli": "node --experimental-strip-types src/cli/index.ts",
     "mcp": "node --experimental-strip-types src/mcp/server.ts",
@@ -21,6 +22,7 @@
     "dexie": "^4.0.11"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@sveltejs/vite-plugin-svelte": "^5.0.3",
     "@tailwindcss/vite": "^4.1.4",
     "@tauri-apps/cli": "^2.13.1",
