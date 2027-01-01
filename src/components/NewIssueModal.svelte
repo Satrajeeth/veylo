@@ -3,10 +3,12 @@
 
   let {
     repositories,
+    initialRepoId = '',
     onCreate,
     onClose,
   }: {
     repositories: RepositoryRecord[];
+    initialRepoId?: string;
     onCreate: (args: {
       repositoryLocalId: string;
       title: string;
@@ -20,8 +22,8 @@
   let repoId = $state('');
 
   $effect(() => {
-    if (!repoId && repositories[0]?.local_id) {
-      repoId = repositories[0].local_id;
+    if (!repoId) {
+      repoId = initialRepoId || repositories[0]?.local_id || '';
     }
   });
   let title = $state('');

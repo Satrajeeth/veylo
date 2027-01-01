@@ -538,6 +538,33 @@ export async function linkIssueSubtask(parentIssueLocalId: string, childIssueLoc
   syncEngine?.scheduleImmediatePush();
 }
 
+export async function createSubtaskIssue(parentIssueLocalId: string, title: string): Promise<IssueRecord | null> {
+  const state = get(appState);
+  const active = state.activeAccount;
+  const parent = state.issues.find((i) => i.local_id === parentIssueLocalId);
+  if (!repo || !active || !parent || !title.trim()) return null;
+
+  const { issue: child } = await repo.createIssue({
+    accountId: active.local_id,
+    provider: active.provider,
+    repositoryLocalId: parent.repository_local_id,
+    title: title.trim(),
+    body: '',
+    labelNames: ['subpart'],
+    assigneeLogins: [],
+    authorLogin: active.login,
+  });
+  await repo.linkSubtask({
+    accountId: active.local_id,
+    provider: active.provider,
+    parentIssueLocalId: parent.local_id,
+    childIssueLocalId: child.local_id,
+  });
+  await refreshFromLocalDb();
+  syncEngine?.scheduleImmediatePush();
+  return child;
+}
+
 export async function resolveConflict(
   conflictId: string,
   resolution: 'keep_local' | 'accept_remote' | 'manual_merge',

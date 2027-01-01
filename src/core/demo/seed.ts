@@ -224,7 +224,91 @@ export async function seedDemoWorkspace(storage: StorageAdapter): Promise<string
       local_updated_at: ts,
       sync_state: 'synced',
       parent_issue_local_id: issueIds[0],
+      child_issue_local_id: issueIds[1],
+      relation_type: 'subtask',
+    });
+
+    await tx.put('issue_relationships', {
+      local_id: createId(),
+      remote_id: null,
+      account_id: accountId,
+      remote_updated_at: null,
+      local_updated_at: ts,
+      sync_state: 'synced',
+      parent_issue_local_id: issueIds[0],
       child_issue_local_id: issueIds[2],
+      relation_type: 'subtask',
+    });
+
+    // Second demo repo to showcase Repo -> Epic -> Subparts navigation out of the box
+    const docsRepoId = createId();
+    await tx.put('repositories', {
+      local_id: docsRepoId,
+      remote_id: 'demo-repo-2',
+      account_id: accountId,
+      remote_updated_at: ts,
+      local_updated_at: ts,
+      sync_state: 'synced',
+      owner: 'demo-dev',
+      name: 'veylo-docs',
+      full_name: 'demo-dev/veylo-docs',
+      description: 'Documentation & architecture guides',
+      is_private: false,
+      default_branch: 'main',
+      selected_for_sync: true,
+      open_issues_count: 2,
+      etag: null,
+    });
+
+    const docsEpicId = createId();
+    const docsChildId = createId();
+    await tx.put('issues', {
+      local_id: docsEpicId,
+      remote_id: 'demo-issue-201',
+      account_id: accountId,
+      remote_updated_at: ts,
+      local_updated_at: ts,
+      sync_state: 'synced',
+      repository_local_id: docsRepoId,
+      number: 1,
+      title: 'Epic: Getting started documentation',
+      body: 'Write install, offline workflow, and GitHub auth guides.',
+      state: 'open',
+      is_pull_request: false,
+      author_login: 'demo-dev',
+      label_names: ['epic', 'docs'],
+      assignee_logins: ['demo-dev'],
+      url: null,
+      created_at: ts,
+    });
+    await tx.put('issues', {
+      local_id: docsChildId,
+      remote_id: 'demo-issue-202',
+      account_id: accountId,
+      remote_updated_at: ts,
+      local_updated_at: ts,
+      sync_state: 'synced',
+      repository_local_id: docsRepoId,
+      number: 2,
+      title: 'Add macOS & Android sideload instructions',
+      body: 'Document installing the release artifacts from GitHub Actions.',
+      state: 'open',
+      is_pull_request: false,
+      author_login: 'demo-dev',
+      label_names: ['subpart', 'docs'],
+      assignee_logins: ['demo-dev'],
+      url: null,
+      created_at: ts,
+    });
+    await tx.put('issue_relationships', {
+      local_id: createId(),
+      remote_id: null,
+      account_id: accountId,
+      remote_updated_at: null,
+      local_updated_at: ts,
+      sync_state: 'synced',
+      parent_issue_local_id: docsEpicId,
+      child_issue_local_id: docsChildId,
       relation_type: 'subtask',
     });
 

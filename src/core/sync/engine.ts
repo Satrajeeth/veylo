@@ -337,6 +337,50 @@ export class SyncEngine {
         etag: res.etag,
         last_synced_at: nowIso(),
       });
+
+      // Pull GitHub sub-issue hierarchy relationships (Epic -> Subparts) when supported
+      if (typeof provider.listIssueSubIssues === 'function' && res.issues.length > 0) {
+        const refreshedIssues = await storage.query(
+          'issues',
+          (i) => i.repository_local_id === repo.local_id && !i.is_pull_request,
+          accountId,
+        );
+        const byRemote = new Map(refreshedIssues.filter((i) => i.remote_id).map((i) => [i.remote_id!, i]));
+        const byNum = new Map(refreshedIssues.filter((i) => i.number !== null).map((i) => [i.number!, i]));
+        const existingRels = await storage.getAll('issue_relationships', accountId);
+        const existingPairs = new Set(
+          existingRels.map((r) => `${r.parent_issue_local_id}->${r.child_issue_local_id}`),
+        );
+
+        for (const ri of res.issues) {
+          if (ri.isPullRequest) continue;
+          const parentLocal = byRemote.get(ri.remoteId) ?? byNum.get(ri.number);
+          if (!parentLocal) continue;
+          const subIssues = await provider.listIssueSubIssues({
+            owner: repo.owner,
+            repo: repo.name,
+            issueNumber: ri.number,
+          });
+          for (const sub of subIssues) {
+            const childLocal = byRemote.get(sub.remoteId) ?? byNum.get(sub.number);
+            if (!childLocal) continue;
+            const pairKey = `${parentLocal.local_id}->${childLocal.local_id}`;
+            if (existingPairs.has(pairKey)) continue;
+            existingPairs.add(pairKey);
+            await storage.put('issue_relationships', {
+              local_id: createId(),
+              remote_id: `${parentLocal.remote_id ?? ri.number}:${childLocal.remote_id ?? sub.number}`,
+              account_id: accountId,
+              remote_updated_at: nowIso(),
+              local_updated_at: nowIso(),
+              sync_state: 'synced',
+              parent_issue_local_id: parentLocal.local_id,
+              child_issue_local_id: childLocal.local_id,
+              relation_type: 'subtask',
+            });
+          }
+        }
+      }
     }
 
     // 3. Projects V2 delta sync (check lightweight updatedAt headers first!)

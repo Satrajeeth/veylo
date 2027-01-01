@@ -331,6 +331,26 @@ export class GitHubProvider implements TaskProvider {
     return rows.map(mapComment);
   }
 
+  async listIssueSubIssues(args: {
+    owner: string;
+    repo: string;
+    issueNumber: number;
+  }): Promise<{ remoteId: string; number: number }[]> {
+    try {
+      const path = `/repos/${encodeURIComponent(args.owner)}/${encodeURIComponent(args.repo)}/issues/${args.issueNumber}/sub_issues?per_page=100`;
+      const rows = await this.client.request<GhIssueApi[]>(path);
+      return (rows.data ?? []).map((r) => ({
+        remoteId: r.node_id ?? String(r.id),
+        number: r.number,
+      }));
+    } catch (err) {
+      if (err instanceof ProviderHttpError && (err.status === 404 || err.status === 403 || err.status === 410)) {
+        return [];
+      }
+      return [];
+    }
+  }
+
   async getIssue(args: { owner: string; repo: string; issueNumber: number }): Promise<RemoteIssue | null> {
     try {
       const res = await this.client.request<GhIssueApi>(

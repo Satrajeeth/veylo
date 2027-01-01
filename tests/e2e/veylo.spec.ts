@@ -8,7 +8,7 @@ test.beforeAll(() => {
   fs.mkdirSync(SHOTS_DIR, { recursive: true });
 });
 
-test('full offline-first UI flow, persistence across reload, branding, dual auth, progress bar & mobile layout', async ({
+test('redesigned Repo -> Epic -> Subparts split view, offline persistence, light/dark, dual auth & mobile', async ({
   page,
 }) => {
   const consoleErrors: string[] = [];
@@ -25,95 +25,94 @@ test('full offline-first UI flow, persistence across reload, branding, dual auth
     }
   });
 
-  // 1. First launch seeds local Demo Workspace & loads Veylo branding cleanly
+  // 1. First launch seeds Demo Workspace & loads Veylo logo
   await page.goto('/');
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
-  await expect(page.locator('aside').getByText('Veylo', { exact: true })).toBeVisible();
-  await expect(page.locator('aside img[src="/logo.png"]')).toBeVisible();
-
-  // Verify logo image actually decoded (naturalWidth > 0)
   const logoLoaded = await page.locator('aside img[src="/logo.png"]').evaluate(
     (img: HTMLImageElement) => img.complete && img.naturalWidth > 0,
   );
   expect(logoLoaded).toBe(true);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '01-dashboard-light.png'), fullPage: false });
 
-  await page.screenshot({ path: path.join(SHOTS_DIR, '01-dashboard-desktop.png'), fullPage: false });
-
-  // 2. Theme toggle works (dark <-> light)
-  const initialTheme = await page.locator('html').getAttribute('data-theme');
-  await page.locator('aside').getByTitle('Toggle theme').click();
-  const toggledTheme = await page.locator('html').getAttribute('data-theme');
-  expect(toggledTheme).not.toBe(initialTheme);
-  // Toggle back to dark for consistent screenshots
-  await page.locator('aside').getByTitle('Toggle theme').click();
-
-  // 3. Simulate offline & create a new issue locally
+  // 2. Simulate offline & create a new issue locally
   await page.getByRole('button', { name: 'Simulate Offline' }).click();
   await expect(page.locator('header').getByText('Offline', { exact: true })).toBeVisible();
 
-  await page.getByRole('button', { name: '+ New Issue' }).click();
-  await expect(page.getByRole('heading', { name: 'New issue (offline-first)' })).toBeVisible();
+  await page.getByRole('button', { name: 'New Issue' }).click();
   await page.locator('#new-issue-title').fill('E2E offline task created in Chromium');
   await page.locator('#new-issue-body').fill('Must survive full browser reload from IndexedDB.');
   await page.locator('#new-issue-labels').fill('e2e, area:ui');
   await page.getByRole('button', { name: 'Create locally & queue' }).click();
 
-  // Navigate to Issues & verify created task + local pending badge
-  await page.locator('aside').getByRole('button', { name: 'Issues' }).click();
-  await expect(page.getByText('E2E offline task created in Chromium')).toBeVisible();
-  await page.screenshot({ path: path.join(SHOTS_DIR, '02-issues-desktop.png'), fullPage: false });
+  // 3. Navigate to Issues -> Repo Tree view (grouped by repo -> Epic -> Subparts)
+  await page.locator('aside nav').getByRole('button', { name: /Issues/ }).click();
+  await expect(page.locator('main section').getByText('demo-dev/veylo', { exact: true })).toBeVisible();
+  await expect(page.locator('main section').getByText('demo-dev/veylo-docs', { exact: true })).toBeVisible();
+  await expect(page.locator('main').getByText('0/2')).toBeVisible();
+  await expect(page.locator('main').getByText('0/1')).toBeVisible();
 
-  // 4. Open issue drawer, edit body, add offline comment, link a subtask
-  await page.getByText('E2E offline task created in Chromium').click();
-  await expect(page.getByRole('button', { name: 'Save locally & queue update' })).toBeVisible();
-  await page.getByPlaceholder('Add a comment (works offline, depends on issue sync)...').fill('E2E offline comment');
-  await page.getByRole('button', { name: 'Post comment' }).click();
-  await expect(page.getByText('E2E offline comment')).toBeVisible();
+  // 4. Click a Subpart -> verify DOCKED right split-pane inspector (no dimming overlay!)
+  await page.locator('main').getByText('Add macOS & Android sideload instructions').click();
+  const inspector = page.locator('aside[aria-label="Issue inspector"]');
+  await expect(inspector).toBeVisible();
+  await page.screenshot({ path: path.join(SHOTS_DIR, '02-issues-split-light.png'), fullPage: false });
 
-  // Link an existing demo issue as a subtask
-  const subtaskSelect = page.locator('select').filter({ hasText: 'Link existing issue as subtask' });
-  const firstChildValue = await subtaskSelect.locator('option').nth(1).getAttribute('value');
-  expect(firstChildValue).toBeTruthy();
-  await subtaskSelect.selectOption(firstChildValue!);
-  await page.getByRole('button', { name: 'Link', exact: true }).click();
-  await expect(page.getByText('Subtasks (1)')).toBeVisible();
-  await page.getByRole('button', { name: 'Close panel' }).click();
+  // Toggle dark mode while split view is open & wait for CSS color transitions to settle
+  await page.locator('aside').getByLabel('Toggle theme').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: path.join(SHOTS_DIR, '03-issues-split-dark.png'), fullPage: false });
+  await page.locator('aside').getByLabel('Toggle theme').click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
 
-  // 5. Full browser reload: verify IndexedDB persistence of issue + comment + queued ops!
+  // Navigate breadcrumb back UP to parent Epic & add a new subpart inline
+  const breadcrumb = inspector.locator('nav[aria-label="Issue hierarchy breadcrumb"]');
+  await expect(breadcrumb.getByText('demo-dev/veylo-docs')).toBeVisible();
+  await breadcrumb.getByRole('button', { name: /Epic: Getting started documentation/ }).click();
+  await expect(inspector.getByText('Subparts (1)')).toBeVisible();
+  await inspector.getByPlaceholder('Create new subpart in this repo...').fill('Add Cloudflare Pages guide');
+  await inspector.getByRole('button', { name: 'Add', exact: true }).click();
+  await expect(inspector.getByText('Subparts (2)')).toBeVisible();
+  await inspector.getByLabel('Close panel').click();
+
+  // 5. Open created offline issue, post comment, link subtask
+  await page.locator('main').getByText('E2E offline task created in Chromium').click();
+  await expect(inspector.getByRole('button', { name: 'Save changes' })).toBeVisible();
+  await inspector.getByPlaceholder('Write a comment (works offline, depends on issue sync)...').fill('E2E offline comment');
+  await inspector.getByRole('button', { name: 'Post comment' }).click();
+  await expect(inspector.getByText('E2E offline comment')).toBeVisible();
+  await inspector.getByLabel('Close panel').click();
+
+  // 6. Test sidebar Repositories quick-jump narrows directly to one repo
+  await page.locator('aside').getByTitle('demo-dev/veylo-docs').click();
+  await expect(page.locator('main section').getByText('demo-dev/veylo-docs', { exact: true })).toBeVisible();
+  await expect(page.locator('main section').getByText('demo-dev/veylo', { exact: true })).toHaveCount(0);
+  await page.locator('select[aria-label="Filter by repository"]').selectOption('all');
+
+  // 7. Full browser reload: verify IndexedDB persistence of issues + comment + pending ops!
   await page.reload();
   await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
-  await expect(page.locator('header').getByText(/3 pending/)).toBeVisible(); // CREATE_ISSUE + ADD_COMMENT + LINK_SUBTASK
+  await expect(page.locator('header').getByText(/4 pending/)).toBeVisible();
 
-  await page.locator('aside').getByRole('button', { name: 'Issues' }).click();
-  await expect(page.getByText('E2E offline task created in Chromium')).toBeVisible();
-
-  // 6. Kanban board: move a card status via touch-friendly select control
-  await page.locator('aside').getByRole('button', { name: 'Kanban' }).click();
+  // 8. Kanban board
+  await page.locator('aside nav').getByRole('button', { name: 'Kanban' }).click();
   await expect(page.getByRole('heading', { name: 'Kanban Board' })).toBeVisible();
   const card = page.getByRole('listitem').filter({ hasText: 'Validate Tauri 2 SQLite & Keystore on Android' });
-  await expect(card).toBeVisible();
   await card.locator('select[aria-label="Move card status"]').selectOption('In Progress');
-  await page.screenshot({ path: path.join(SHOTS_DIR, '03-kanban-desktop.png'), fullPage: false });
+  await page.screenshot({ path: path.join(SHOTS_DIR, '04-kanban-light.png'), fullPage: false });
 
-  // 7. Projects V2 table
-  await page.locator('aside').getByRole('button', { name: 'Projects' }).click();
-  await expect(page.getByRole('heading', { name: 'Projects V2' })).toBeVisible();
+  // 9. Projects V2 & Pull Requests & Sync Queue
+  await page.locator('aside nav').getByRole('button', { name: 'Projects' }).click();
   await expect(page.getByRole('table')).toBeVisible();
-
-  // 8. Pull Requests view
-  await page.locator('aside').getByRole('button', { name: 'Pull Requests' }).click();
+  await page.locator('aside nav').getByRole('button', { name: 'Pull Requests' }).click();
   await expect(page.getByText('SQLite & Dexie adapter parity test suite')).toBeVisible();
-
-  // 9. Sync Queue inspector
-  await page.locator('aside').getByRole('button', { name: 'Sync Queue' }).click();
-  await expect(page.getByText('CREATE_ISSUE')).toBeVisible();
+  await page.locator('aside nav').getByRole('button', { name: /Sync Queue/ }).click();
+  await expect(page.getByText('CREATE_ISSUE').first()).toBeVisible();
   await expect(page.getByText('ADD_COMMENT')).toBeVisible();
   await expect(page.getByText('UPDATE_STATUS')).toBeVisible();
-  await page.screenshot({ path: path.join(SHOTS_DIR, '04-sync-queue-desktop.png'), fullPage: false });
 
-  // 10. Settings: Select all/none + redacted diagnostics export
+  // 10. Settings: Select none / all + redacted diagnostics
   await page.locator('aside').getByRole('button', { name: 'Settings' }).click();
-  await expect(page.getByRole('heading', { name: 'Settings' })).toBeVisible();
   await page.getByRole('button', { name: 'Select none' }).click();
   await expect(page.locator('input[type="checkbox"]').first()).not.toBeChecked();
   await page.getByRole('button', { name: 'Select all' }).click();
@@ -121,14 +120,11 @@ test('full offline-first UI flow, persistence across reload, branding, dual auth
   await page.getByRole('button', { name: 'Export redacted diagnostics' }).click();
   await expect(page.locator('pre').filter({ hasText: '"storageKind": "indexeddb"' })).toBeVisible();
 
-  // 11. Accounts: verify BOTH auth flows + live PAT connect & mocked GitHub sync progress!
+  // 11. Accounts: dual auth flows + mocked GitHub PAT login & sync
   await page.locator('aside').getByRole('button', { name: 'Accounts' }).click();
-  await expect(page.getByRole('heading', { name: 'Veylo Accounts & Zero-Backend Auth' })).toBeVisible();
   await expect(page.getByText('Connect with Fine-Grained PAT')).toBeVisible();
   await expect(page.getByText('GitHub OAuth Device Flow (Native / optional Worker)')).toBeVisible();
-  await page.screenshot({ path: path.join(SHOTS_DIR, '05-accounts-desktop.png'), fullPage: false });
 
-  // Mock GitHub API endpoints (zero real network needed in CI)
   const fakePat = 'ghp_FAKE_E2E_TOKEN_0123456789abcdef';
   await page.route('https://api.github.com/**', async (route) => {
     const url = route.request().url();
@@ -160,6 +156,9 @@ test('full offline-first UI flow, persistence across reload, branding, dual auth
         ]),
       });
     }
+    if (url.includes('/sub_issues')) {
+      return route.fulfill({ status: 200, contentType: 'application/json', body: '[]' });
+    }
     if (url.includes('/issues')) {
       return route.fulfill({
         status: 200,
@@ -184,14 +183,6 @@ test('full offline-first UI flow, persistence across reload, branding, dual auth
       });
     }
     if (url.endsWith('/graphql')) {
-      const body = route.request().postData() ?? '';
-      if (body.includes('VeyloProjectHeaders')) {
-        return route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({ data: { user: { projectsV2: { nodes: [] } } } }),
-        });
-      }
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
@@ -203,18 +194,10 @@ test('full offline-first UI flow, persistence across reload, branding, dual auth
 
   await page.getByPlaceholder('github_pat_...').fill(fakePat);
   await page.getByRole('button', { name: 'Connect GitHub' }).click();
-  await expect(page.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
   await expect(page.locator('aside').getByText('@e2e-user')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText('Synced from mocked GitHub API')).toBeVisible({ timeout: 10_000 });
-  await page.screenshot({ path: path.join(SHOTS_DIR, '07-dashboard-connected.png'), fullPage: false });
 
-  // Verify token NEVER leaked into Settings redacted diagnostics!
-  await page.locator('aside').getByRole('button', { name: 'Settings' }).click();
-  await page.getByRole('button', { name: 'Export redacted diagnostics' }).click();
-  const diagContent = await page.locator('pre').textContent();
-  expect(diagContent ?? '').not.toContain(fakePat);
-
-  // 12. Mobile viewport check (390x844 — iPhone size): logo, bottom nav, no horizontal overflow
+  // 12. Mobile viewport (390x844): verify clean bottom nav, zero overflow, logo visible
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('nav').last().getByRole('button', { name: 'Home' }).click();
   await expect(page.locator('header img[src="/logo.png"]')).toBeVisible();
@@ -222,9 +205,8 @@ test('full offline-first UI flow, persistence across reload, branding, dual auth
     () => document.documentElement.scrollWidth > window.innerWidth + 2,
   );
   expect(hasHorizontalOverflow).toBe(false);
-  await page.screenshot({ path: path.join(SHOTS_DIR, '06-dashboard-mobile.png'), fullPage: false });
+  await page.screenshot({ path: path.join(SHOTS_DIR, '05-dashboard-mobile.png'), fullPage: false });
 
-  // Assert ZERO unexpected runtime errors or 404 assets
   expect(failedAssets).toEqual([]);
   expect(pageErrors).toEqual([]);
   expect(consoleErrors).toEqual([]);

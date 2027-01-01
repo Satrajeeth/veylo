@@ -115,6 +115,11 @@ export interface TaskProvider {
     etag?: string | null;
   }): Promise<PullRepoResult>;
   listIssueComments(args: { owner: string; repo: string; issueNumber: number }): Promise<RemoteComment[]>;
+  listIssueSubIssues?(args: {
+    owner: string;
+    repo: string;
+    issueNumber: number;
+  }): Promise<{ remoteId: string; number: number }[]>;
   getIssue(args: { owner: string; repo: string; issueNumber: number }): Promise<RemoteIssue | null>;
   findRecentIssueByTitle(args: {
     owner: string;
